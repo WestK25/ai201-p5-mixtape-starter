@@ -43,3 +43,11 @@ For example, `GET /playlists/<id>/songs` enters `routes/playlists.py:get_songs()
 **Navigation and root cause.** From `routes/songs.py:search()`, Codex inspected the SQL in `services/search_service.py:search_songs()` and the `Song.tags` relationship in `models.py`. The outer join produced one row per tag association. The filters themselves use only title and artist. SQLAlchemy's scalar results retained those repeated matches, and `Song.to_dict()` loaded the tags independently.
 
 **Fix and side-effect check.** The search selects songs directly. All six search tests passed. A case-insensitive search still returns two different recordings with the same title, including an untagged cover, and the original recording retains all three tags.
+
+### 4. I got notified when a friend added my song to a playlist but not when they rated it
+
+**Reproduction.** In a fresh SQLite database, a friend's `POST /songs/<id>/rate` returned 201 and persisted a score of 4. The sharer's notifications endpoint returned an empty list.
+
+**Navigation and root cause.** Codex compared `routes/songs.py:rate()` and `services/notification_service.py:rate_song()` with the playlist notification path in the same service. The rating branch validated the song and rater, saved the rating, and returned without creating a notification. The inbox reads persisted `Notification` rows, so a successful HTTP response could not populate it.
+
+**Fix and side-effect check.** A new rating by another listener queues one `song_rated` message for the original sharer. The rating and message commit together. Both notification tests passed. Editing 4 to 5 kept the original rating ID and one notification. Self-ratings and invalid scores produced none. Standalone notification calls retain their existing commit behavior.
