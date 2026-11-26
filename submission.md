@@ -17,3 +17,13 @@ I asked Codex to map one real request through the starter before changing any se
 | `seed_data.py`, `tests/` | The seed script loads a local demonstration catalog. Pytest fixtures use temporary in-memory SQLite data so the examples can be repeated independently of that catalog. |
 
 For example, `GET /playlists/<id>/songs` enters `routes/playlists.py:get_songs()`. It calls `services/playlist_service.py:get_playlist_songs()`, which looks up the playlist, joins songs through `playlist_entries`, and orders by `position`. The route returns the serialized song list and its count as JSON.
+
+## Root cause analysis
+
+### 1. My listening streak keeps resetting
+
+**Reproduction.** The starter test records listens on Saturday, June 15 and Sunday, June 16, 2024. It observed a streak of 1 on Sunday. Two consecutive UTC dates should give 2.
+
+**Navigation and root cause.** Codex followed `POST /songs/<id>/listen` from `routes/songs.py:listen()` through `record_listening_event()` to `update_listening_streak()`. The date subtraction correctly returned one day. The additional `today.weekday() != 6` condition rejected Sundays and sent this valid listen to the reset branch.
+
+**Fix and side-effect check.** The increment now depends on the one-day gap. All five streak tests passed, including repeat listens on the same day, ordinary Monday-to-Tuesday increments and resetting after a missed day.
