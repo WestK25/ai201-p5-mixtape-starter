@@ -6,8 +6,8 @@ Notifications are generated when friends interact with a user's shared songs.
 """
 
 from app import db
-from models import Notification, Song, User, Rating
-from sqlalchemy import desc
+from models import Notification, Playlist, Rating, Song, User, playlist_entries
+from sqlalchemy import desc, func, literal, select
 
 
 def create_notification(user_id: str, notification_type: str, body: str, *, commit: bool = True) -> Notification:
@@ -43,9 +43,6 @@ def add_to_playlist(playlist_id: str, song_id: str, added_by_user_id: str) -> No
         song_id: The ID of the song being added.
         added_by_user_id: The ID of the user who added the song.
     """
-    from models import Playlist
-    from services.playlist_service import get_playlist_songs
-
     song = db.session.get(Song, song_id)
     if not song:
         raise ValueError(f"Song {song_id} not found")
@@ -58,18 +55,32 @@ def add_to_playlist(playlist_id: str, song_id: str, added_by_user_id: str) -> No
     if not playlist:
         raise ValueError(f"Playlist {playlist_id} not found")
 
-    # Add the song to the playlist
-    if song not in playlist.songs:
-        playlist.songs.append(song)
-        db.session.commit()
+    # Compute the next position in the insert itself, including for an empty playlist.
+    entries = playlist_entries.c
+    next_position = (
+        select(func.coalesce(func.max(entries.position), 0) + 1)
+        .where(entries.playlist_id == playlist_id)
+        .scalar_subquery()
+    )
+    membership = select(entries.song_id).where(
+        entries.playlist_id == playlist_id, entries.song_id == song_id
+    ).exists()
+    new_entry = select(
+        literal(playlist_id), literal(song_id), next_position, literal(added_by_user_id)
+    ).where(~membership)
+    inserted = db.session.execute(playlist_entries.insert().from_select(
+        ["playlist_id", "song_id", "position", "added_by"], new_entry
+    ))
 
     # Notify the person who originally shared the song (if it wasn't them who added it)
-    if song.shared_by != added_by_user_id:
+    if inserted.rowcount == 1 and song.shared_by != added_by_user_id:
         create_notification(
             user_id=song.shared_by,
             notification_type="song_added_to_playlist",
             body=f"{adder.username} added your song '{song.title}' to the playlist '{playlist.name}'.",
+            commit=False,
         )
+    db.session.commit()
 
 
 def rate_song(user_id: str, song_id: str, score: int) -> Rating:

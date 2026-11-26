@@ -84,3 +84,22 @@ def test_empty_playlist_returns_empty_list(app):
 
         songs = get_playlist_songs(playlist.id)
         assert songs == []
+
+
+def test_added_songs_are_visible_in_order_and_notify_the_sharer(music):
+    client, owner, friend, _, first, second = music
+    playlist = create_playlist("Two tracks", friend.id)
+    url = f"/playlists/{playlist.id}/songs"
+    for song, expected in [(first, [first.id]), (second, [first.id, second.id])]:
+        added = client.post(url, json={"song_id": song.id, "added_by": friend.id})
+        assert added.status_code == 201
+        assert [row["id"] for row in client.get(url).json["songs"]] == expected
+    entries = db.session.execute(
+        playlist_entries.select().where(playlist_entries.c.playlist_id == playlist.id)
+        .order_by(playlist_entries.c.position)
+    ).all()
+    assert [(row.position, row.added_by) for row in entries] == [(1, friend.id), (2, friend.id)]
+    client.post(url, json={"song_id": first.id, "added_by": friend.id})
+    assert client.get(url).json["count"] == 2
+    inbox = client.get(f"/users/{owner.id}/notifications").json["notifications"]
+    assert [row["type"] for row in inbox] == ["song_added_to_playlist"] * 2
