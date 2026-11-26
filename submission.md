@@ -27,3 +27,11 @@ For example, `GET /playlists/<id>/songs` enters `routes/playlists.py:get_songs()
 **Navigation and root cause.** Codex followed `POST /songs/<id>/listen` from `routes/songs.py:listen()` through `record_listening_event()` to `update_listening_streak()`. The date subtraction correctly returned one day. The additional `today.weekday() != 6` condition rejected Sundays and sent this valid listen to the reset branch.
 
 **Fix and side-effect check.** The increment now depends on the one-day gap. All five streak tests passed, including repeat listens on the same day, ordinary Monday-to-Tuesday increments and resetting after a missed day.
+
+### 2. Friends Listening Now shows people from yesterday
+
+**Reproduction.** With the clock fixed at 10:00 UTC on June 16, the listening-now endpoint included a friend's 22:00 listen from June 15. It also included a listen 30 minutes and one second old and one dated one second in the future.
+
+**Navigation and root cause.** Codex traced `routes/feed.py:listening_now()` to `get_friends_listening_now()` in `services/feed_service.py`. The query selected any friend's event after a 24-hour cutoff, with no upper bound. The seed script identifies listens from the last 30 minutes as current. I used that rolling window for the fix.
+
+**Fix and side-effect check.** The SQL predicate now includes the past 30 minutes through the current instant. Six feed cases passed. Exactly 30 minutes is included, older events are still available in the separate activity feed, and two recent listens from one friend yield just their latest song. A stranger's listen stays out.
