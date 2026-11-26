@@ -51,3 +51,11 @@ For example, `GET /playlists/<id>/songs` enters `routes/playlists.py:get_songs()
 **Navigation and root cause.** Codex compared `routes/songs.py:rate()` and `services/notification_service.py:rate_song()` with the playlist notification path in the same service. The rating branch validated the song and rater, saved the rating, and returned without creating a notification. The inbox reads persisted `Notification` rows, so a successful HTTP response could not populate it.
 
 **Fix and side-effect check.** A new rating by another listener queues one `song_rated` message for the original sharer. The rating and message commit together. Both notification tests passed. Editing 4 to 5 kept the original rating ID and one notification. Self-ratings and invalid scores produced none. Standalone notification calls retain their existing commit behavior.
+
+### 5. The last song in a playlist never shows up
+
+**Reproduction.** A five-track starter playlist returned four tracks and stopped at Track 4. A second check through the normal add endpoint uncovered a related problem: inserting the first song into an empty playlist raised `NOT NULL constraint failed: playlist_entries.position`.
+
+**Navigation and root cause.** Codex followed the playlist read and write routes separately. `get_playlist_songs()` retrieved all five rows ordered by position, then serialized `songs[:-1]`, dropping the final item. The write path in `add_to_playlist()` used a relationship append that supplied only the two IDs. The association table also requires a position and the contributor ID.
+
+**Fix and side-effect check.** The reader now serializes the full ordered list. The writer records the next position and contributor in the membership insert and sends a playlist notification only for a new membership. The playlist and notification suites passed all six cases. A two-song playlist read back both IDs in order, retrying the first addition kept two memberships and two notifications, and the empty-playlist case still passed.
