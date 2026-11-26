@@ -35,3 +35,11 @@ For example, `GET /playlists/<id>/songs` enters `routes/playlists.py:get_songs()
 **Navigation and root cause.** Codex traced `routes/feed.py:listening_now()` to `get_friends_listening_now()` in `services/feed_service.py`. The query selected any friend's event after a 24-hour cutoff, with no upper bound. The seed script identifies listens from the last 30 minutes as current. I used that rolling window for the fix.
 
 **Fix and side-effect check.** The SQL predicate now includes the past 30 minutes through the current instant. Six feed cases passed. Exactly 30 minutes is included, older events are still available in the separate activity feed, and two recent listens from one friend yield just their latest song. A stranger's listen stays out.
+
+### 3. The same song keeps showing up twice in search
+
+**Reproduction.** The seeded HTTP call `GET /songs/search?q=Anthem` returned three copies of Crown Heights Anthem, each with the same song ID and the tags rap, hip-hop and boom bap. The original multi-tag test also counted three copies where it expected one.
+
+**Navigation and root cause.** From `routes/songs.py:search()`, Codex inspected the SQL in `services/search_service.py:search_songs()` and the `Song.tags` relationship in `models.py`. The outer join produced one row per tag association. The filters themselves use only title and artist. SQLAlchemy's scalar results retained those repeated matches, and `Song.to_dict()` loaded the tags independently.
+
+**Fix and side-effect check.** The search selects songs directly. All six search tests passed. A case-insensitive search still returns two different recordings with the same title, including an untagged cover, and the original recording retains all three tags.

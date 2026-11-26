@@ -117,3 +117,16 @@ def test_search_returns_empty_for_no_match(app, seed_songs):
     with app.app_context():
         results = search_songs("zzz_no_match_zzz")
         assert results == []
+
+
+def test_same_title_keeps_distinct_recordings_and_all_tags(app, seed_songs):
+    with app.app_context():
+        original = seed_songs["song_multi_tags"]
+        cover = Song(title=original.title, artist="Another Band", shared_by=original.shared_by)
+        db.session.add(cover)
+        db.session.commit()
+        matches = search_songs("aNtHeM")
+        assert sorted(song["id"] for song in matches) == sorted([original.id, cover.id])
+        by_id = {song["id"]: song for song in matches}
+        assert set(by_id[original.id]["tags"]) == {tag.name for tag in original.tags}
+        assert by_id[cover.id]["tags"] == []
