@@ -17,11 +17,11 @@ I used two AI coding agents on this project. This section records what each one 
 - **Split a bundled commit.** Codex's last commit combined two different fixes: the `songs[:-1]` read bug and the `position` bug in the add path. Claude split it into `1df6a92` and `37f2b20` and checked that the final file tree is byte-identical to Codex's version.
 - **Checked each fix commit in isolation.** Claude reran each fix commit's tests against that commit's parent and against the commit itself. Each commit removes exactly its own failures (see [Regression tests](#regression-tests)).
 - **Reran the scenarios over live HTTP.** Claude ran the scenarios against freshly seeded databases, once on the original code and once on the fixed branch (see [Live HTTP verification](#live-http-verification)).
-- **Restructured this document.** Claude gave every issue the five required RCA fields. It also fixed a sentence that credited me with choosing the 30-minute feed window. Codex made that choice, based on the comments in `seed_data.py`.
+- **Restructured this document.** Claude gave every issue the five required RCA fields and expanded the codebase map with a request-flow diagram. It also fixed a sentence that credited me with choosing the 30-minute feed window. Codex made that choice, based on the comments in `seed_data.py`.
 
 ## Codebase map
 
-Codex prepared this map on the original `6c22b3d` code and committed it before changing any service (`5d75c5e`).
+Codex prepared this map on the original `6c22b3d` code and committed it before changing any service (`5d75c5e`). Claude later added the request-flow diagram and the four-layer summary during its audit.
 
 `app.py` owns the SQLAlchemy extension. Its `create_app()` factory configures SQLite (from `DATABASE_URL`, default `sqlite:///mixtape.db`), registers four Flask blueprints and creates the tables. A request flows through four layers: a URL prefix selects a blueprint, a route parses the request, a service applies the business rules, and the models serialize the data that comes back.
 
@@ -79,8 +79,7 @@ Commit `a61a4ad fix: bound the listening-now feed to the last 30 minutes`
    2. It inserts one friend listening event at a time and calls `GET /feed/<user_id>/listening-now`.
    3. On the original code, a friend's listen from 22:00 the previous evening (12 hours old) is returned as "listening now".
    4. A listen 30 minutes and 1 second old is also returned, and so is a listen dated 1 second in the future.
-
-   The seeded catalog doesn't show the bug for every user, because each friend's newest listen is recent and the per-friend deduplication hides that friend's older events. A controlled clock makes the reproduction deterministic.
+   5. The seeded app shows the same bug live. On `main`, `GET /feed/<kenji id>/listening-now` returns `nova`, whose latest listen was 120 minutes earlier. `darius` and `simone` also see `nova` at 120 minutes. `seed_data.py` marks that event as one that should not appear.
 2. **Navigation strategy.** Codex traced `routes/feed.py:listening_now()` → `services/feed_service.py:get_friends_listening_now()`.
    - **Ruled out the friend filter and deduplication.** The friend filter (`ListeningEvent.user_id.in_(friend_ids)`) and the "latest song per friend" loop both behaved correctly: strangers stayed out and each friend appeared once.
    - **Found the time logic.** The only time-dependent code was `cutoff = datetime.now(timezone.utc) - RECENT_THRESHOLD` with `RECENT_THRESHOLD = timedelta(hours=24)`.
@@ -190,16 +189,16 @@ Commit `37f2b20 fix: record position and contributor when adding a playlist song
 
 ## Regression tests
 
-Every issue has at least one test that fails on the buggy code and passes after its fix:
+Every issue has at least one regression test that fails on the original code and passes after its fix. Some issues also have guard tests, which pass on both versions and protect behavior the fix must not break.
 
-| Issue | Regression test(s) | Origin |
-| --- | --- | --- |
-| 1 | `tests/test_streaks.py::test_streak_increments_on_sunday` | Starter test |
-| 2 | `tests/test_feed.py::test_listening_now_window` (5 cases, fixed clock), `test_listening_now_shows_only_each_friends_latest_song` | Added by Codex |
-| 3 | `tests/test_search.py::test_search_no_duplicates_multi_tag_song` (starter), `test_same_title_keeps_distinct_recordings_and_all_tags` | Starter + added |
-| 4 | `tests/test_notifications.py::test_rating_notifies_the_sharer_once`, `test_own_song_and_invalid_score_do_not_send_notifications` | Added by Codex |
-| 5 | `tests/test_playlists.py::test_playlist_returns_all_songs`, `test_playlist_returns_songs_in_order` | Starter tests |
-| Add path | `tests/test_playlists.py::test_added_songs_are_visible_in_order_and_notify_the_sharer` | Added by Codex |
+| Issue | Regression test (fails on `main`) | Guard tests (pass on both) | Origin |
+| --- | --- | --- | --- |
+| 1 | `test_streaks.py::test_streak_increments_on_sunday` | the other four streak tests | Starter |
+| 2 | `test_feed.py::test_listening_now_window` cases for 12 h old, 30 min 1 s old, and 1 s in the future | same test for exactly 30 min and 0 s old; `test_listening_now_shows_only_each_friends_latest_song` | Added by Codex |
+| 3 | `test_search.py::test_search_no_duplicates_multi_tag_song` (starter), `test_same_title_keeps_distinct_recordings_and_all_tags` (added) | single-tag, no-tag, match and no-match search tests | Starter and Codex |
+| 4 | `test_notifications.py::test_rating_notifies_the_sharer_once` | `test_own_song_and_invalid_score_do_not_send_notifications` | Added by Codex |
+| 5 | `test_playlists.py::test_playlist_returns_all_songs`, `test_playlist_returns_songs_in_order` | `test_empty_playlist_returns_empty_list` | Starter |
+| Add path | `test_playlists.py::test_added_songs_are_visible_in_order_and_notify_the_sharer` | none | Added by Codex |
 
 **Red on the original code.** With the final test suite checked out on top of the original `main` services, 10 tests fail and 13 pass:
 
@@ -240,6 +239,7 @@ Claude seeded a fresh SQLite database for each run and started the app with `FLA
 | `GET /playlists/<id>/songs` (7 entries each) | 6, 6, 6 | 7, 7, 7 |
 | Rate another user's song, then read their notifications | count 1 → 1 | count 1 → 2 (`song_rated`) |
 | `POST /playlists/<id>/songs` with a new song | HTTP 500 | HTTP 201, new song listed last |
+| `GET /feed/<user>/listening-now` for kenji, darius, simone | 1, 2, 2 entries (each includes nova at 120 min) | 0, 1, 1 entries (only listens from the last 30 min) |
 | `POST /songs/<id>/listen` after yesterday's listen (Thursday) | streak 3 → 4 | streak 3 → 4 |
 
 The streak check was run on a Thursday, so both versions behave the same there. The Sunday case is covered by the regression test.
