@@ -1,0 +1,19 @@
+# Mixtape Bug Hunt
+
+## AI Usage
+
+I asked Codex to map one real request through the starter before changing any service. The map was prepared on the original `6c22b3d` implementation. My own code-navigation and verification exercise is pending.
+
+## Codebase map
+
+`app.py` owns the SQLAlchemy extension. Its `create_app()` factory configures SQLite and registers four Flask blueprints. I can follow a request from the URL prefix to the route, then to a service, then to the models that supply the response.
+
+| Area | Responsibility |
+| --- | --- |
+| `models.py` | Stores users, songs, tags, listening events, ratings, notifications and playlists. Association tables connect friends and song tags. Playlist membership also records position, contributor and date. Models serialize their public fields through `to_dict()`. |
+| `routes/songs.py`, `routes/playlists.py` | Parse query strings and JSON for song search, playback, ratings and playlist membership. They call the corresponding services and turn results or errors into HTTP responses. |
+| `routes/feed.py`, `routes/users.py` | Expose friends' recent listening, activity, streak totals and notifications for a user. |
+| `services/` | Streak and feed services work with listening events. Search matches songs by title or artist. The notification service handles effects of ratings and playlist additions. The playlist service reads metadata and position-ordered membership. |
+| `seed_data.py`, `tests/` | The seed script loads a local demonstration catalog. Pytest fixtures use temporary in-memory SQLite data so the examples can be repeated independently of that catalog. |
+
+For example, `GET /playlists/<id>/songs` enters `routes/playlists.py:get_songs()`. It calls `services/playlist_service.py:get_playlist_songs()`, which looks up the playlist, joins songs through `playlist_entries`, and orders by `position`. The route returns the serialized song list and its count as JSON.
