@@ -17,7 +17,30 @@ I used two AI coding agents on this project. This section records what each one 
 - **Split a bundled commit.** Codex's last commit combined two different fixes: the `songs[:-1]` read bug and the `position` bug in the add path. Claude split it into `1df6a92` and `37f2b20` and checked that the final file tree is byte-identical to Codex's version.
 - **Checked each fix commit in isolation.** Claude reran each fix commit's tests against that commit's parent and against the commit itself. Each commit removes exactly its own failures (see [Regression tests](#regression-tests)).
 - **Reran the scenarios over live HTTP.** Claude ran the scenarios against freshly seeded databases, once on the original code and once on the fixed branch (see [Live HTTP verification](#live-http-verification)).
+- **Re-verified before submission.** On 2026-11-27 Claude reran the suite (23 passed). It also repeated the red run, with the final tests on the original `main` code, and got the same 10 failures listed below.
 - **Restructured this document.** Claude gave every issue the five required RCA fields and expanded the codebase map with a request-flow diagram. It also fixed a sentence that credited me with choosing the 30-minute feed window. Codex made that choice, based on the comments in `seed_data.py`.
+
+## How I ran the bug hunt
+
+I treated every user report as unconfirmed until it was reproduced, and I held each fix to the same acceptance criteria. Rules 1, 2 and 7 were part of my instructions to Codex from the start. I applied the full list when I had Claude audit the finished branch.
+
+1. **Map before debugging.** The architecture map below was committed (`5d75c5e`) before any service file changed. Navigation started from the route a user would hit and followed the data flow, instead of jumping to code that merely looked suspicious.
+2. **Reproduce on the original code.** Each issue needed either a failing test or an observed HTTP response on `main` before anything changed. The app ran only through `FLASK_APP=app:create_app flask run`, the way the project is meant to be started.
+3. **Name the exact cause.** A root cause had to point at the specific condition, query or statement and explain *why* it produced the reported symptom.
+   - Issue 1: `today.weekday() != 6` sends every Saturday→Sunday gap to the reset branch.
+   - Issue 3: an outer join emits one row per tag.
+   - Issue 5: `songs[:-1]` drops the highest position.
+4. **Fix the cause, not the symptom.**
+   - The search fix removes the unused join rather than hiding duplicates with `.distinct()`.
+   - The feed fix takes its 30-minute window from the seed script's own definition of "listening now" instead of an arbitrary number. It also adds the missing upper bound, so future-dated events no longer count.
+5. **A regression test that fails first.** Every issue has a test that fails on `main` and passes after its fix. The per-commit table under [Regression tests](#regression-tests) shows each `fix:` commit removing only its own failures.
+6. **Named side-effect checks.** Each fix lists the neighbouring behaviour it could break and how that was checked. Examples:
+   - the streak function's same-day and multi-day-gap branches;
+   - the activity feed, which must stay unfiltered by recency;
+   - every other caller of `create_notification()`, which keeps its behaviour because the new `commit` parameter defaults to `True`.
+7. **One fix per commit.** Each issue has its own `fix:` commit, so it can be reviewed or reverted on its own.
+
+That standard is what surfaced the sixth defect. The Issue 5 fix was checked through the real `POST /playlists/<id>/songs` endpoint rather than only through direct database inserts, and that exposed the `NOT NULL position` crash in the add path.
 
 ## Codebase map
 
@@ -257,7 +280,7 @@ d5aa732 fix: preserve listening streaks across Sunday
 5d75c5e docs: map Mixtape request and data flow before debugging
 ```
 
-The `docs:` commit that completes this document comes after these commits.
+The `docs:` commits that complete this document come after these commits. The full branch history, including those commits, is on GitHub: [commits on `bugfix/mixtape`](https://github.com/WestK25/ai201-p5-mixtape-starter/commits/bugfix/mixtape).
 
 ## How to run
 
