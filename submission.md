@@ -282,6 +282,10 @@ d5aa732 fix: preserve listening streaks across Sunday
 
 The `docs:` commits that complete this document come after these commits. The full branch history, including those commits, is on GitHub: [commits on `bugfix/mixtape`](https://github.com/WestK25/ai201-p5-mixtape-starter/commits/bugfix/mixtape).
 
+This screenshot shows `git log --oneline --decorate -10` on `bugfix/mixtape` at `d2252dd`, in sync with `origin/bugfix/mixtape`. It was taken before the commit that adds it.
+
+![Project 5 bugfix branch commit history](docs/P5_Git_Commit_History.png)
+
 ## How to run
 
 ```bash
