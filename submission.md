@@ -6,13 +6,13 @@ Branch: `bugfix/mixtape` · Base: `main` at `6c22b3d` · All five reported issue
 
 I used two AI coding agents on this project. This section records what each one did so the credit is accurate.
 
-**Codex (OpenAI): reproduction, navigation and fixes.** My instructions to Codex set the working rules: work on `bugfix/mixtape`, start the app only with `FLASK_APP=app:create_app flask run` on `127.0.0.1` (never `python app.py`), map the codebase before opening a service file, reproduce every issue on the original code before changing it, and give each fix its own `fix:` commit. Three specific instances:
+**Codex (OpenAI): reproduction, navigation and fixes.** My instructions to Codex set the working rules: work on `bugfix/mixtape`, start the app only with `FLASK_APP=app:create_app flask run` on `127.0.0.1` (never `python app.py`), map the codebase before changing any service, reproduce every issue on the original code before changing it, and give each fix its own `fix:` commit. Three specific instances:
 
 1. **Mapping before debugging.** Codex traced `GET /playlists/<id>/songs` from the blueprint to the service to the model and committed the codebase map (`5d75c5e`) before any service file changed.
 2. **Using the duplicate count as a clue.** On the seeded database, `GET /songs/search?q=Anthem` returned *Crown Heights Anthem* three times with the same ID. Codex noticed that the song has exactly three tags. That pointed at the `song_tags` join rather than the title and artist filters.
 3. **A side-effect check that found a second defect.** To confirm the playlist fix, Codex added songs through the real `POST /playlists/<id>/songs` endpoint rather than only through direct inserts. The first insert into an empty playlist failed with `NOT NULL constraint failed: playlist_entries.position`. That led to a separate fix.
 
-**Claude (Anthropic): audit and correction.** Codex reached its usage limit before pushing, so I asked Claude to audit the unpushed branch. Claude made these changes:
+**Claude (Anthropic): audit and correction.** I asked Claude to audit the fixes before the branch was pushed. Claude made these changes:
 
 - **Split a bundled commit.** Codex's last commit combined two different fixes: the `songs[:-1]` read bug and the `position` bug in the add path. Claude split it into `1df6a92` and `37f2b20` and checked that the final file tree is byte-identical to Codex's version.
 - **Checked each fix commit in isolation.** Claude reran each fix commit's tests against that commit's parent and against the commit itself. Each commit removes exactly its own failures (see [Regression tests](#regression-tests)).

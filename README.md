@@ -2,7 +2,7 @@
 
 A social music app where friends share songs, build collaborative playlists, and track listening stats.
 
-This is the starter repo for **Project 5: Mixtape Bug Hunt**. The app has five open issues in its tracker. Your job is to find, fix, and document at least three of them.
+This Project 5 branch fixes five reported bugs and a sixth defect found while testing playlist additions. The [bug hunt report](submission.md) contains the codebase map, root causes, regression results and commit screenshot.
 
 ---
 
@@ -81,7 +81,7 @@ pytest tests/
 
 ---
 
-## The Five Open Issues
+## Original issue reports
 
 | # | Title | Affected service |
 |---|-------|-----------------|
@@ -91,7 +91,7 @@ pytest tests/
 | 4 | I got notified when a friend added my song to a playlist but not when they rated it | `notification_service.py` |
 | 5 | The last song in a playlist never shows up | `playlist_service.py` |
 
-Full issue descriptions are in the **Project 5 brief**. Read them carefully before opening any service file.
+The report traces each issue from its Flask route to the service and database behavior that caused it.
 
 ---
 
@@ -102,16 +102,4 @@ Start with `models.py` to understand the data model. Then trace a feature throug
 - A user rates a song → `POST /songs/<song_id>/rate` → `routes/songs.py` → `notification_service.rate_song()`
 - A user views a playlist → `GET /playlists/<id>/songs` → `routes/playlists.py` → `playlist_service.get_playlist_songs()`
 
-Understanding the full call chain is part of the exercise — don't skip to the service file directly.
-
----
-
-## Submission
-
-Create a branch named `bugfix/mixtape` for your fixes. Each bug fix should be its own commit using conventional format:
-
-```
-fix: correct Sunday boundary condition in streak reset logic
-```
-
-See the project brief for full submission requirements.
+The codebase map in the report follows a playlist read through these layers.
